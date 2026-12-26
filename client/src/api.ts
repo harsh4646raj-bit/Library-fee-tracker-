@@ -45,6 +45,12 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 }
 
 export const api = {
+  getAuthStatus: () => request<{ pin_enabled: boolean; authenticated: boolean }>('GET', '/api/auth/status'),
+  login: (pin: string) => request<{ ok: boolean; authenticated: boolean }>('POST', '/api/auth/login', { pin }),
+  logout: () => request<{ ok: boolean }>('POST', '/api/auth/logout'),
+  updatePin: (body: { current_pin?: string; new_pin: string }) =>
+    request<{ ok: boolean; pin_enabled: boolean }>('PUT', '/api/auth/pin', body),
+
   getDashboard: () => request<DashboardResponse>('GET', '/api/dashboard'),
 
   getSettings: () => request<Settings>('GET', '/api/settings'),

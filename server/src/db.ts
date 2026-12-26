@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS settings (
   template_receipt TEXT NOT NULL,
   template_expiring TEXT NOT NULL,
   template_overdue TEXT NOT NULL,
-  template_balance_due TEXT NOT NULL
+  template_balance_due TEXT NOT NULL,
+  admin_pin_hash TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS shifts (
@@ -134,8 +135,16 @@ export function openDatabase(dbPath?: string): DatabaseSync {
     db.exec('PRAGMA journal_mode = WAL;');
   }
   db.exec(SCHEMA_SQL);
+  ensureMigrations(db);
   seedDefaults(db);
   return db;
+}
+
+function ensureMigrations(db: DatabaseSync): void {
+  const cols = db.prepare('PRAGMA table_info(settings)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'admin_pin_hash')) {
+    db.exec("ALTER TABLE settings ADD COLUMN admin_pin_hash TEXT NOT NULL DEFAULT ''");
+  }
 }
 
 function seedDefaults(db: DatabaseSync): void {

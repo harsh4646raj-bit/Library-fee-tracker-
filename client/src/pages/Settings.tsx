@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronRight, Database, Plus, Save, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Database, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import type { Seat, Settings, Shift } from '../../../shared/types';
 import { formatMoney, toMinorUnits } from '../../../shared/money';
 import { minutesToTimeLabel, timeStringToMinutes } from '../../../shared/overlaps';
@@ -9,6 +9,8 @@ interface SettingsPageProps {
   settings: Settings | null;
   shifts: Shift[];
   seats: Seat[];
+  pinEnabled: boolean;
+  onPinStatusChange: (enabled: boolean) => void;
   onReload: () => void;
   onToast: (msg: string) => void;
 }
@@ -26,10 +28,21 @@ const AUTO_FILL_TAGS = [
   { tag: '{{paymentMethod}}', label: 'Payment Mode' },
 ];
 
-export function SettingsPage({ settings, shifts, seats, onReload, onToast }: SettingsPageProps) {
+export function SettingsPage({
+  settings,
+  shifts,
+  seats,
+  pinEnabled,
+  onPinStatusChange,
+  onReload,
+  onToast,
+}: SettingsPageProps) {
   const [form, setForm] = useState<Settings | null>(settings);
   const [saving, setSaving] = useState(false);
   const [showTags, setShowTags] = useState(false);
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
 
   // Bulk seat generator
   const [bulkPrefix, setBulkPrefix] = useState('');
@@ -124,6 +137,33 @@ export function SettingsPage({ settings, shifts, seats, onReload, onToast }: Set
     const res = await api.deleteShift(id);
     onToast(res.deactivated ? 'Shift deactivated (referenced by memberships)' : 'Shift deleted');
     onReload();
+  };
+
+  const handleSavePin = async (e: FormEvent) => {
+    e.preventDefault();
+    setPinError(null);
+    try {
+      const res = await api.updatePin({ current_pin: currentPin || undefined, new_pin: newPin });
+      onPinStatusChange(res.pin_enabled);
+      setCurrentPin('');
+      setNewPin('');
+      onToast(res.pin_enabled ? 'Admin PIN enabled' : 'Admin PIN disabled');
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : 'Failed to update PIN');
+    }
+  };
+
+  const handleDisablePin = async () => {
+    setPinError(null);
+    try {
+      await api.updatePin({ current_pin: currentPin, new_pin: '' });
+      onPinStatusChange(false);
+      setCurrentPin('');
+      setNewPin('');
+      onToast('Admin PIN removed');
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : 'Enter your current PIN to disable');
+    }
   };
 
   return (
@@ -423,6 +463,73 @@ export function SettingsPage({ settings, shifts, seats, onReload, onToast }: Set
             {saving ? 'Saving…' : 'Save Settings'}
           </button>
         </div>
+      </form>
+
+      {/* Admin PIN Lock (for phone / cloud hosting security) */}
+      <form onSubmit={handleSavePin} className="rounded-2xl border border-stone-200/80 bg-white p-6 shadow-xs space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
+            <ShieldCheck className="h-5 w-5 text-teal-700" />
+            Security — Admin PIN Lock
+          </h2>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+              pinEnabled
+                ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border border-stone-200 bg-stone-100 text-stone-600'
+            }`}
+          >
+            {pinEnabled ? 'PIN Active' : 'No PIN Set'}
+          </span>
+        </div>
+        <p className="text-xs text-stone-500">
+          Recommended before hosting online or sharing your desk PC. When enabled, a PIN is required to view or edit student & payment data.
+        </p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {pinEnabled && (
+            <input
+              type="password"
+              inputMode="numeric"
+              placeholder="Current PIN"
+              value={currentPin}
+              onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 12))}
+              className="rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+            />
+          )}
+          <input
+            type="password"
+            inputMode="numeric"
+            minLength={4}
+            maxLength={12}
+            placeholder={pinEnabled ? 'New PIN (4–12 digits)' : 'Set PIN (4–12 digits)'}
+            value={newPin}
+            onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 12))}
+            className="rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+          />
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={newPin.length < 4}
+              className="flex-1 rounded-lg bg-[#112e32] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1a4349] disabled:bg-stone-300"
+            >
+              {pinEnabled ? 'Change PIN' : 'Enable PIN'}
+            </button>
+            {pinEnabled && (
+              <button
+                type="button"
+                onClick={handleDisablePin}
+                className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100"
+              >
+                Disable
+              </button>
+            )}
+          </div>
+        </div>
+        {pinError && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {pinError}
+          </div>
+        )}
       </form>
     </div>
   );

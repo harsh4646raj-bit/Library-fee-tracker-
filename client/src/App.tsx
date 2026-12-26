@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, CreditCard, Grid3X3, LayoutDashboard, Settings as SettingsIcon, Users } from 'lucide-react';
+import { BookOpen, CreditCard, Grid3X3, LayoutDashboard, Lock, Settings as SettingsIcon, Users } from 'lucide-react';
 import type {
   DashboardResponse,
   MembershipView,
@@ -24,10 +24,13 @@ import { NewAdmissionModal } from './components/NewAdmissionModal';
 import { RenewModal } from './components/RenewModal';
 import { CollectPaymentModal } from './components/CollectPaymentModal';
 import { PhoneReceiptModal } from './components/PhoneReceiptModal';
+import { LockScreen } from './components/LockScreen';
 
 type NavTab = 'dashboard' | 'seats' | 'students' | 'payments' | 'settings';
 
 export function App() {
+  const [authState, setAuthState] = useState<'checking' | 'locked' | 'open'>('checking');
+  const [pinEnabled, setPinEnabled] = useState(false);
   const [tab, setTab] = useState<NavTab>('dashboard');
   const [toast, setToast] = useState<string | null>(null);
 
@@ -94,8 +97,30 @@ export function App() {
   }, [matrixDate, studentSearch, includeVoided, methodFilter, selectedStudentId]);
 
   useEffect(() => {
-    refreshAll().catch((err) => console.error('Initial load error:', err));
-  }, [refreshAll]);
+    api
+      .getAuthStatus()
+      .then((status) => {
+        setPinEnabled(status.pin_enabled);
+        setAuthState(status.authenticated ? 'open' : 'locked');
+      })
+      .catch(() => setAuthState('open'));
+  }, []);
+
+  useEffect(() => {
+    if (authState !== 'open') return;
+    refreshAll().catch((err) => {
+      if (err && typeof err === 'object' && 'status' in err && err.status === 401) {
+        setAuthState('locked');
+      } else {
+        console.error('Initial load error:', err);
+      }
+    });
+  }, [authState, refreshAll]);
+
+  const handleLock = async () => {
+    await api.logout();
+    setAuthState('locked');
+  };
 
   const openStudent = async (id: number) => {
     setSelectedStudentId(id);
@@ -119,6 +144,25 @@ export function App() {
     { id: 'payments', label: 'Payments & Dues', icon: CreditCard, badge: dues.length || undefined },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
   ];
+
+  if (authState === 'checking') {
+    return (
+      <div className="min-h-screen bg-[#f5f6f3] flex items-center justify-center text-sm text-stone-500">
+        Loading Library Fee Desk…
+      </div>
+    );
+  }
+
+  if (authState === 'locked') {
+    return (
+      <LockScreen
+        onUnlocked={() => {
+          setPinEnabled(true);
+          setAuthState('open');
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#f5f6f3] flex flex-col lg:flex-row">
@@ -171,8 +215,19 @@ export function App() {
           })}
         </nav>
 
-        <div className="hidden lg:block border-t border-white/10 px-5 py-4 text-[11px] text-teal-200/60">
-          {seats.length} Seats • {shifts.length} Shifts
+        <div className="hidden lg:flex items-center justify-between border-t border-white/10 px-5 py-4 text-[11px] text-teal-200/60">
+          <span>{seats.length} Seats • {shifts.length} Shifts</span>
+          {pinEnabled && (
+            <button
+              type="button"
+              onClick={handleLock}
+              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 font-semibold text-teal-100 hover:bg-white/20"
+              title="Lock app"
+            >
+              <Lock className="h-3 w-3" />
+              Lock
+            </button>
+          )}
         </div>
       </aside>
 
@@ -272,6 +327,8 @@ export function App() {
             settings={settings}
             shifts={shifts}
             seats={seats}
+            pinEnabled={pinEnabled}
+            onPinStatusChange={(enabled) => setPinEnabled(enabled)}
             onReload={refreshAll}
             onToast={showToast}
           />

@@ -124,8 +124,9 @@ export class LibraryService {
   getSettings(): Settings {
     const row = this.db.prepare('SELECT * FROM settings WHERE id = 1').get() as Record<string, unknown> | undefined;
     if (!row) throw new NotFoundError('Settings not initialized');
+    const { admin_pin_hash: _pinHash, ...safe } = row;
     return {
-      ...(row as unknown as Omit<Settings, 'auto_prompt_phone_receipt'>),
+      ...(safe as unknown as Omit<Settings, 'auto_prompt_phone_receipt'>),
       auto_prompt_phone_receipt: Boolean(row.auto_prompt_phone_receipt),
     };
   }
